@@ -48,9 +48,9 @@ export class FilmRenderer {
    const chipColors=['#808080','#754225','#d6caba'];
    chipColors.forEach((c,i)=>{const chip=new T.Mesh(new T.BoxGeometry(.22,.035,.19),new T.MeshStandardMaterial({color:c,roughness:.7}));chip.position.set(.83+i*.26,1.015,1.18);chip.castShadow=chip.receiveShadow=true;this.scene.add(chip);});
   }
-  this.materials=new Map();this.textures={};const loader=new T.TextureLoader();
+  this.materials=new Map();this.textures={};this.textureStatus={};const loader=new T.TextureLoader();
   for(const name of Object.values(tiles)){
-   const tex=loader.load('./'+name+'.jpg',()=>onTextureReady?.());
+   this.textureStatus[name]='loading';const tex=loader.load('./'+name+'.jpg',()=>{this.textureStatus[name]='ready';onTextureReady?.();},undefined,()=>{this.textureStatus[name]='failed';onTextureReady?.();});
    tex.wrapS=tex.wrapT=T.MirroredRepeatWrapping;tex.colorSpace=T.SRGBColorSpace;
    tex.anisotropy=Math.min(8,this.renderer.capabilities.getMaxAnisotropy());
    this.textures[name]=tex;
@@ -225,6 +225,6 @@ export class FilmRenderer {
   record.object.visible=true;record.object.position.set(...off);record.object.rotation.y=Math.atan2(spin[1],spin[0]);record.object.scale.setScalar(Math.max(1,spin[2]));
   if(g===this.heroSource&&this.heroPose)record.object.traverse(o=>{if(o.morphTargetInfluences)for(let i=0;i<o.morphTargetInfluences.length;i++)o.morphTargetInfluences[i]=this.heroPose[i]||0;}); 
  }
- end(){for(let i=this.index;i<this.instances.length;i++)this.instances[i].object.visible=false;this.renderer.render(this.scene,this.camera);this.calls++;}
+ end(){for(let i=this.index;i<this.instances.length;i++)this.instances[i].object.visible=false;this.renderer.render(this.scene,this.camera);this.calls++;this.onFrame?.();}
  stats(){return {frames:this.calls,meshDraws:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,webgl2:this.renderer.capabilities.isWebGL2,renderer:'Three.js r'+T.REVISION,rig:this.rig,assets:this.assetStatus};}
 }
