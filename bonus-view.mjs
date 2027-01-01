@@ -22,7 +22,15 @@ const iron=mat(0x223442,.48,.35),windowBlue=new T.MeshStandardMaterial({color:0x
 // Procedural soft, layered blue mist. No image asset downloads, and blocked cells retain their ring.
 function hazeTexture(){const c=document.createElement('canvas');c.width=c.height=128;const ctx=c.getContext('2d');const d=ctx.createRadialGradient(64,64,0,64,64,63);d.addColorStop(0,'rgba(225,240,255,.76)');d.addColorStop(.32,'rgba(198,225,247,.46)');d.addColorStop(.68,'rgba(160,203,235,.17)');d.addColorStop(1,'rgba(160,203,235,0)');ctx.fillStyle=d;ctx.fillRect(0,0,128,128);let t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return t;}
 // One woven flag surface: pigment, border and star follow the same cloth vertices.
-function makeFlagTexture(){const c=document.createElement('canvas');c.width=512;c.height=304;const ctx=c.getContext('2d');ctx.fillStyle='#23435e';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='#d7ac63';ctx.fillRect(0,0,512,9);ctx.fillRect(0,295,512,9);ctx.fillRect(0,0,8,304);ctx.fillRect(504,0,8,304);ctx.beginPath();for(let i=0;i<10;i++){let a=-Math.PI/2+i*Math.PI/5,r=i%2?35:83,x=256+Math.cos(a)*r,y=152+Math.sin(a)*r;i?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.closePath();ctx.fillStyle='#f6e1a4';ctx.fill();for(let y=2;y<304;y+=3){ctx.fillStyle=y%2?'rgba(238,225,193,.075)':'rgba(10,20,34,.075)';ctx.fillRect(0,y,512,1);}for(let x=1;x<512;x+=4){ctx.fillStyle='rgba(10,17,25,.055)';ctx.fillRect(x,0,1,304);}const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());return t;}
+function makeFlagTexture(){
+ const c=document.createElement('canvas');c.width=768;c.height=448;
+ const ctx=c.getContext('2d');
+ // Thin satin weave reads as smooth dyed fabric, not burlap or canvas.
+ ctx.fillStyle='#112c50';ctx.fillRect(0,0,768,448);
+ ctx.strokeStyle='#bd9653';ctx.lineWidth=3;ctx.strokeRect(3,3,762,442);
+ ctx.beginPath();for(let i=0;i<10;i++){let a=-Math.PI/2+i*Math.PI/5,r=i%2?48:109,x=384+Math.cos(a)*r,y=224+Math.sin(a)*r;i?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.closePath();ctx.fillStyle='#f5d98a';ctx.fill();
+ const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());return t;
+}
 const flagTexture=makeFlagTexture();
 const fogTex=hazeTexture(),puffMat=new T.SpriteMaterial({map:fogTex,color:0xb7e2ff,transparent:true,opacity:.90,depthWrite:false,depthTest:true,fog:true});
 const roomMistMat=new T.SpriteMaterial({map:fogTex,color:0x78a1cf,transparent:true,opacity:.16,depthWrite:false,depthTest:true,fog:true});
@@ -38,7 +46,7 @@ function loadCloth(){
  clothLoadState='loading';
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
  $('replayFlag').disabled=true;
- fetch('./assets/flag-cloth-v12.bin',{signal:controller.signal}).then(response=>{
+ fetch('./assets/flag-cloth-v13.bin',{signal:controller.signal}).then(response=>{
   if(!response.ok)throw Error('旗幟動畫資源 '+response.status);
   return response.arrayBuffer();
  }).then(bytes=>{
@@ -51,7 +59,7 @@ function loadCloth(){
  });
 }
 function poseCloth(c,sec){
- const frame=((sec*30)%CLOTH_FRAMES+CLOTH_FRAMES)%CLOTH_FRAMES;
+ const frame=((sec*24)%CLOTH_FRAMES+CLOTH_FRAMES)%CLOTH_FRAMES;
  const a=Math.floor(frame),f=frame-a,b=(a+1)%CLOTH_FRAMES;
  const arr=c.cloth.attributes.position.array;
  for(let j=0;j<CLOTH_ROWS;j++)for(let i=0;i<CLOTH_COLUMNS;i++){
@@ -59,7 +67,7 @@ function poseCloth(c,sec){
   const source=(j*CLOTH_COLUMNS+(c.direction>0?CLOTH_COLUMNS-1-i:i))*3;
   const target=(j*CLOTH_COLUMNS+i)*3;
   const sample=k=>(clothFrames[a*CLOTH_STRIDE+source+k]*(1-f)+clothFrames[b*CLOTH_STRIDE+source+k]*f)*.0001;
-  arr[target]=-c.direction*sample(0);arr[target+1]=sample(1);arr[target+2]=sample(2);
+  arr[target]=-c.direction*sample(0)*1.10;arr[target+1]=sample(1)*1.08;arr[target+2]=sample(2)*1.10;
  }
  c.cloth.attributes.position.needsUpdate=true;c.cloth.computeVertexNormals();
 }
@@ -83,7 +91,7 @@ function makeCeremony(){
  const raised=new T.Group();raised.position.set(px,.55,0);g.add(raised);
  // Separate pulleys and actual cloth plane; no copyrighted character, flag or music.
  const cloth=new T.PlaneGeometry(1.20,.70,32,18);
- const flagMat=new T.MeshPhysicalMaterial({map:flagTexture,color:0xffffff,side:T.DoubleSide,roughness:.79,metalness:0,sheen:.38,sheenRoughness:.77,sheenColor:new T.Color(0xa8bbd1)});
+ const flagMat=new T.MeshPhysicalMaterial({map:flagTexture,color:0xffffff,side:T.DoubleSide,roughness:.48,metalness:0,specularIntensity:.62,sheen:.66,sheenRoughness:.45,sheenColor:new T.Color(0x7b98bf)});
  const flag=new T.Mesh(cloth,flagMat);flag.position.set(-direction*.068,0,0);flag.frustumCulled=false;flag.castShadow=true;flag.receiveShadow=true;raised.add(flag);
  // Rope acts as a rising standard: visible descending end, rising gold flag.
  const ropeRod=cyl(.016,2.51,rope,new T.Vector3(px+direction*.12,1.32,.02),g);
@@ -124,7 +132,7 @@ function showCeremony(t){
  camera.position.set(0,10.5,10).lerp(cam,u);camera.lookAt(new T.Vector3().lerp(look,u));
  const aspect=canvas.clientWidth/canvas.clientHeight,baseSpan=Math.max(9.6,7.6/aspect),targetSpan=Math.max(4.6,3.7/aspect);camera.zoom=1+(baseSpan/targetSpan-1)*u;camera.updateProjectionMatrix();
  // Flag drifts in the air only after the frog's short pull/nod beat.
- c.pull.position.y=.96-.43*smooth((age-1000)/850);c.raised.position.y=.82+raise*1.61;c.lights.intensity=glowUp*22;
+ c.pull.position.y=.96-.43*smooth((age-1000)/850);c.raised.position.y=.88+raise*1.55;c.lights.intensity=4.5+glowUp*17.5;
  // The fabric is a simulated mesh, not an oscillating rigid rectangle.
  // Playback continues after the lift and after the result appears.
  poseCloth(c,flagReduced?1.15:age/1000);

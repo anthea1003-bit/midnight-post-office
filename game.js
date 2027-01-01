@@ -522,7 +522,7 @@ function update(){
  refreshEvidence();refreshRiverGuide();
  stageTag.textContent=done?'投遞完成': '第 '+chapter+' 關 · '+['','郵局影印記','夜班郵車','河岸收件窗'][chapter];
  clue.textContent=chapter===1?(match?'把信投進與手上印記相同的投口。':got&&lit?'比較上方兩個形狀，再點「核對印記」。':got?'點桌燈，找出印記的影子。':lit?'點查看信件堆，取得信上的印記。':'先查看信件堆，再點桌燈。'):chapter===2?'持有：午夜信件':done?'午夜信件已交到收件人手中。':'持有：郵戳與信件　線索：雙拱／鐘面朝河';
- caption.textContent='三關可玩初版 · 角色、場景、道具為 3D；尚未精修。';
+ caption.textContent='';
 }
 const labels=[];
 function addLabel(key,title,anchor,fire){const b=document.createElement('button');b.type='button';b.className='object';b.textContent=title;b.dataset.key=key;b.onclick=fire;hotbar.append(b);labels.push({b,anchor});}
@@ -1155,7 +1155,7 @@ let cargoBatch=0,cargoIndex=0,cargoBoard=[],cargoShape=[],cargoAnchor=[1,0],carg
 let cargoMode='drag',cargoDrop=null;
 function cargoReference(){return cargoShape.slice().sort((a,b)=>a[1]-b[1]||a[0]-b[0])[0]||[0,0];}
 function cargoGridCell(p){const w=planeRay(p.x,p.y,deckY),x=Math.floor((w[0]-gridX)/CELL),y=Math.floor((w[1]-gridZ)/CELL);return x>=0&&x<W&&y>=0&&y<H?[x,y]:null;}
-function openBonus(){const d=document.createElement('dialog');d.style.cssText='width:min(960px,98vw);height:94dvh;background:#111d2a;color:#ffeacb;border:1px solid #c89a66;padding:0;border-radius:16px';const close=document.createElement('button');close.textContent='回到已完成的前三關';close.style.cssText='display:block;margin:6px auto;min-height:44px;background:#493523;color:#ffe8bf;border:1px solid #c89a66;border-radius:10px;padding:6px 12px';close.onclick=()=>d.close();let f=document.createElement('iframe');f.src='./bonus.html?from=three&v=12.1';f.title='隱藏獎勵關卡：迷霧倉庫';f.style.cssText='width:100%;height:calc(100% - 60px);border:0';d.append(close,f);document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();}
+function openBonus(){const d=document.createElement('dialog');d.style.cssText='width:min(960px,98vw);height:94dvh;background:#111d2a;color:#ffeacb;border:1px solid #c89a66;padding:0;border-radius:16px';const close=document.createElement('button');close.textContent='回到已完成的前三關';close.style.cssText='display:block;margin:6px auto;min-height:44px;background:#493523;color:#ffe8bf;border:1px solid #c89a66;border-radius:10px;padding:6px 12px';close.onclick=()=>d.close();let f=document.createElement('iframe');f.src='./bonus.html?from=three&v=13';f.title='隱藏獎勵關卡：迷霧倉庫';f.style.cssText='width:100%;height:calc(100% - 60px);border:0';d.append(close,f);document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();}
 function cargoTap(p){const cell=cargoGridCell(p);if(!cell||cargoDrop||cargoFault||!cargoCurrent())return false;const ref=cargoReference();cargoAnchor=[cell[0]-ref[0],cell[1]-ref[1]];cargoOutside=false;
  const verdict=cargoVerdict();if(verdict==='safe')startCargoDrop();else{cargoPlace();queue();}return true;}
 function startCargoDrop(){if(cargoDrop||done||cargoFault||!cargoCurrent()||cargoVerdict()!=='safe')return false;const now=performance.now();cargoDrop={start:now,end:now+(reduced?60:200)};say('郵包落下…');queue();return true;}
@@ -1288,7 +1288,7 @@ function updateDraftHud(){
  hotbar.replaceChildren();labels.length=0;
  if(chapter===1){stageTag.textContent='第 1 關 · 郵戳連擊';actionRow.hidden=true;draftHud.textContent='第 '+(sortBatch+1)+'/3 批　已分信 '+sortDone+'/12　連擊 '+sortCombo+'　最高 '+sortBest+(sortQueue[0]?'　下一封：'+sortNames[sortQueue[0].id]:'')+'\n'+(sortFeedback||'拖信封到相同印記的郵箱');clue.textContent='把唯一的信封拖進相同印記的郵箱。'+(sortBatch>0?'快一點可維持連擊；沒接到的信會繞回。':'');}
  else{stageTag.textContent=done?'午夜郵件已完成':'第 3 關 · 平衡貨艙';const cargo=cargoCurrent();draftHud.textContent=done?'完成三關！':('第 '+(cargoBatch+1)+'/3 艙　'+cargoBoard.filter(Boolean).length+'/'+(W*H)+' 格　平衡 '+(balance()===0?'●':balance()<0?'← 偏左':'偏右 →')+(cargoBatch===2&&cargo?'　'+(['一般郵包','重郵包','易碎郵包'][cargo.type]):'')+'\n'+(cargoMode==='tap'?'點目的格放下 · 金色定位點對準格子':'拖向格子・鬆手放下（也可切換點格）'));clue.textContent=done?'所有貨艙已裝好。':(cargoMode==='tap'?'點懸吊的郵包旋轉；點目的格放下，金色定位點對準該格。':'按住郵包拖向格子，鬆手放下；可切換點格放置。點郵包旋轉。')+'紅框重疊、黃框會無解。'+(cargoBatch===2?'重郵包讓左右重量相同。':'');if(!done){ctl('拖曳放置',()=>cargoSetMode('drag'),false,cargoMode==='drag');ctl('點格放置',()=>cargoSetMode('tap'),false,cargoMode==='tap');ctl('旋轉 ↻',cargoRot);if(cargoBatch>0)ctl('交換',cargoHold);if(cargoHistory.length)ctl('吊回上一件',cargoUndoLast);if(cargoFault)ctl('重排本批',cargoRetry);}else {ctl('重新挑戰',()=>enter(1));ctl('開啟隱藏關卡',openBonus);}}
- caption.textContent='3D 私人試玩 · 暖燈雨夜美術精修';
+ caption.textContent='';
 }
 function ctl(name,fn,disabled=false,pressed=null){const b=document.createElement('button');b.type='button';b.textContent=name;b.disabled=disabled;if(pressed!==null)b.setAttribute('aria-pressed',String(pressed));b.onclick=fn;actionRow.append(b);}
 function draftDraw(t){
@@ -1323,7 +1323,7 @@ function draftDraw(t){
  }
 }
 camera=draftCam;step=function(t){frame=0;if(updateHeroCheer(t))return;if(chapter===2){if(film){film.active=true;film.setVisible(true);}gl.uniform1f(loc.arcadeLight,2);v4Step(t);}else draftDraw(t)};
-enter=function(n){if(n>1&&startupDone&&!stageAssetsReady(n)){waitForStage(n);return;}heroReset();clearGesture();sortFlight=null;cargoDrop=null;leverPressed=false;if(n===2){draftHud.hidden=false;actionRow.hidden=true;canvas.setAttribute('aria-label','點小呱出發，前進時點畫面跳，終點點紅色拉桿');v4Enter(n);clue.textContent='';caption.textContent='3D 私人試玩 · 暖燈雨夜美術精修';return;}chapter=n;done=false;lit=true;got=false;match=false;seen.clear();running=false;dest=null;route=[];targetAction=null;gait=walk=0;prev=0;focus=sideMix=follow=riverView=0;hotbar.replaceChildren();labels.length=0;evidence.style.display='none';evidence.dataset.phase='';riverGuide.hidden=true;
+enter=function(n){if(n>1&&startupDone&&!stageAssetsReady(n)){waitForStage(n);return;}heroReset();clearGesture();sortFlight=null;cargoDrop=null;leverPressed=false;if(n===2){draftHud.hidden=false;actionRow.hidden=true;canvas.setAttribute('aria-label','點小呱出發，前進時點畫面跳，終點點紅色拉桿');v4Enter(n);clue.textContent='';caption.textContent='';return;}chapter=n;done=false;lit=true;got=false;match=false;seen.clear();running=false;dest=null;route=[];targetAction=null;gait=walk=0;prev=0;focus=sideMix=follow=riverView=0;hotbar.replaceChildren();labels.length=0;evidence.style.display='none';evidence.dataset.phase='';riverGuide.hidden=true;
  canvas.setAttribute('aria-label',n===1?'拖信件到相同印記的郵口':'拖動郵包或點目的格排列貨艙，按旋轉變換方向');if(n===1){chooseTemplate();resetSort();say('把信拖進同樣印記的郵口。');}else{cargoReset();say('按住吊掛郵包，往下拖到藍框，鬆手就放下。');}updateDraftHud();size();queue();};
 function local(e){const b=canvas.getBoundingClientRect();return {x:(e.clientX-b.left)*canvas.clientWidth/(b.width||canvas.clientWidth),y:(e.clientY-b.top)*canvas.clientHeight/(b.height||canvas.clientHeight)}}
 function closeTo(p,q,r=55){return Math.hypot(p.x-q[0],p.y-q[1])<r}
