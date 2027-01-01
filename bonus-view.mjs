@@ -32,16 +32,24 @@ const flagReduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Pinned hoist, gravity, time-varying aerodynamic pressure and turbulence;
 // seam crossfaded offline. No external textures, video, or physics library.
 const CLOTH_COLUMNS=33,CLOTH_ROWS=19,CLOTH_STRIDE=CLOTH_COLUMNS*CLOTH_ROWS*3,CLOTH_FRAMES=240;
-let clothFrames;
-try{
- const response=await fetch('./assets/flag-cloth-v12.bin');
- if(!response.ok)throw Error('旗幟動畫資源 '+response.status);
- const bytes=await response.arrayBuffer();
- if(bytes.byteLength!==CLOTH_STRIDE*CLOTH_FRAMES*2)throw Error('旗幟動畫資源不完整');
- clothFrames=new Int16Array(CLOTH_STRIDE*CLOTH_FRAMES);
- const view=new DataView(bytes);
- for(let i=0;i<clothFrames.length;i++)clothFrames[i]=view.getInt16(i*2,true);
-}catch(error){$('status').textContent='旗幟動畫尚未完整載入，請重新整理再試。';throw error;}
+let clothFrames,clothLoadState='idle',clothRetryRequested=false;
+function loadCloth(){
+ if(clothLoadState==='loading'||clothLoadState==='ready')return;
+ clothLoadState='loading';
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+ $('replayFlag').disabled=true;
+ fetch('./assets/flag-cloth-v12.bin',{signal:controller.signal}).then(response=>{
+  if(!response.ok)throw Error('旗幟動畫資源 '+response.status);
+  return response.arrayBuffer();
+ }).then(bytes=>{
+  if(bytes.byteLength!==CLOTH_STRIDE*CLOTH_FRAMES*2)throw Error('旗幟動畫資源不完整');
+  const view=new DataView(bytes),data=new Int16Array(CLOTH_STRIDE*CLOTH_FRAMES);
+  for(let i=0;i<data.length;i++)data[i]=view.getInt16(i*2,true);
+  clothFrames=data;clothLoadState='ready';
+ }).catch(()=>{clothLoadState='error';clothRetryRequested=false;}).finally(()=>{
+  clearTimeout(timer);$('replayFlag').disabled=false;
+ });
+}
 function poseCloth(c,sec){
  const frame=((sec*30)%CLOTH_FRAMES+CLOTH_FRAMES)%CLOTH_FRAMES;
  const a=Math.floor(frame),f=frame-a,b=(a+1)%CLOTH_FRAMES;
@@ -86,11 +94,28 @@ function makeCeremony(){
  return {g,raised,flag,cloth,direction,pull,lights,sparks,e};
 }
 const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)};
-function resetCeremony(){ceremonyStart=0;ceremonyDone=false;ceremonyTime=0;ceremonyPhase=0;if(ceremony){ceremony.g.visible=false;ceremony.lights.intensity=0;ceremony.sparks.forEach(o=>o.visible=false);}camera.position.set(0,10.5,10);camera.lookAt(0,0,0);camera.zoom=1;camera.updateProjectionMatrix();$('finaleResult').hidden=true;$('skipFinale').hidden=true;$('sceneTitle').textContent='迷霧倉庫';$('cast').hidden=false;$('undo').hidden=false;$('retry').disabled=false;$('new').disabled=false;$('new').textContent='新配置';}
+function resetCeremony(){clothRetryRequested=false;$('replayFlag').hidden=true;ceremonyStart=0;ceremonyDone=false;ceremonyTime=0;ceremonyPhase=0;if(ceremony){ceremony.g.visible=false;ceremony.lights.intensity=0;ceremony.sparks.forEach(o=>o.visible=false);}camera.position.set(0,10.5,10);camera.lookAt(0,0,0);camera.zoom=1;camera.updateProjectionMatrix();$('finaleResult').hidden=true;$('skipFinale').hidden=true;$('sceneTitle').textContent='迷霧倉庫';$('cast').hidden=false;$('undo').hidden=false;$('retry').disabled=false;$('new').disabled=false;$('new').textContent='新配置';}
 function finishCeremony(){if(ceremonyDone)return;ceremonyDone=true;$('sceneTitle').textContent=fullRun?'四關全數完成！':'隱藏關卡完成！';$('cast').hidden=true;$('undo').hidden=true;$('status').textContent=fullRun?'所有郵件安全送達！四關全數完成。':'所有郵件安全送達！隱藏獎勵關卡完成。';$('finaleTitle').textContent=fullRun?'四關全數完成！':'隱藏關卡完成！';$('finaleResult').hidden=false;$('skipFinale').hidden=true;$('retry').disabled=false;$('new').disabled=false;$('new').textContent='再玩隱藏關';$('endMessage').textContent='星光郵局的最後一封信，已平安抵達。';}
+$('replayFlag').onclick=()=>{if(!s.won)return;clothRetryRequested=true;if(!clothFrames)loadCloth();};
 $('skipFinale').onclick=()=>{if(s.won){ceremonyTime=8000;finishCeremony();}};
 function showCeremony(t){
  if(!s.won||moving||!ceremony)return;
+ // A delayed or failed optional finale asset may never block play or completion.
+ // Normal path uses exactly the V12 cloth, timing, camera and lights.
+ if(!clothFrames){
+  if(!ceremonyDone)finishCeremony();
+  const button=$('replayFlag');button.hidden=false;
+  button.disabled=clothLoadState==='loading';
+  const label=clothLoadState==='loading'?'旗幟載入中…':'重試升旗動畫';
+  if(button.textContent!==label)button.textContent=label;
+  const message=clothLoadState==='loading'?'任務已完成。旗幟動畫正在載入。':'任務已完成。旗幟動畫未能載入，可重試。';
+  if($('endMessage').textContent!==message)$('endMessage').textContent=message;
+  return;
+ }
+ if(ceremonyDone&&!ceremonyStart){
+  if(!clothRetryRequested){const button=$('replayFlag');button.hidden=false;button.disabled=false;if(button.textContent!=='播放升旗動畫')button.textContent='播放升旗動畫';if($('endMessage').textContent!=='任務已完成。星光旗已就緒，可播放升旗。')$('endMessage').textContent='任務已完成。星光旗已就緒，可播放升旗。';return;}
+  ceremonyDone=false;ceremonyTime=0;ceremonyPhase=0;$('finaleResult').hidden=true;$('replayFlag').hidden=true;
+ }
  const c=ceremony;if(!ceremonyStart){ceremonyStart=t;c.g.visible=true;$('retry').disabled=true;$('new').disabled=true;$('skipFinale').hidden=flagReduced;$('status').textContent='最後一封信已送達，星光郵局即將升旗。';}
  let age=flagReduced?8000:Math.max(ceremonyTime,t-ceremonyStart);const u=smooth(age/1800),raise=smooth((age-1700)/3500),glowUp=smooth((age-5200)/1050);ceremonyTime=age;
  if(!ceremonyDone&&!flagReduced&&age>=5200&&ceremonyPhase<2){ceremonyPhase=2;$('status').textContent='星光旗已到頂，郵局點亮！';}else if(!ceremonyDone&&!flagReduced&&age>=1700&&ceremonyPhase<1){ceremonyPhase=1;$('status').textContent='星光旗迎風升起……';}
@@ -255,7 +280,7 @@ canvas.addEventListener('pointerdown',e=>{if(!pointer&&e.isPrimary){pointer={id:
 canvas.addEventListener('pointerup',e=>{if(pointer?.id!==e.pointerId)return;const p=pointer;pointer=null;let dx=e.clientX-p.x,dy=e.clientY-p.y;if(Math.hypot(dx,dy)>18){let off=Math.abs(dx)>Math.abs(dy)?Math.sign(dx):Math.sign(dy)*W;act(s.at+off);}else clickCell(e.clientX,e.clientY);});
 canvas.addEventListener('pointercancel',()=>pointer=null);canvas.addEventListener('lostpointercapture',()=>pointer=null);
 window.addEventListener('keydown',e=>{const off={ArrowUp:-W,ArrowDown:W,ArrowLeft:-1,ArrowRight:1}[e.key];if(off){e.preventDefault();act(s.at+off);}else if(e.key===' '&&document.activeElement===document.body){e.preventDefault();act('cast');}});
-createWorld();update();new ResizeObserver(size).observe(canvas);size();
+createWorld();update();loadCloth();new ResizeObserver(size).observe(canvas);size();
 let last=performance.now();function frame(t){let dt=Math.min(.05,(t-last)/1000);last=t;if(moving){let distance=hero.position.distanceTo(targetPos);if(distance<.045){hero.position.copy(targetPos);moving=false;const next=pendingAction;pendingAction=null;if(next&&next.at===s.at)act(next.a);}else {hero.position.lerp(targetPos,Math.min(1,dt*18));if(heroModel)heroModel.rotation.z=Math.sin(t*.024)*.065;}}else if(heroModel){heroModel.rotation.z=Math.sin(t*.0018)*.017;}let age=t-celebrateAt;
  if(!moving)hero.position.y=.16;showCeremony(t);
  if(flagReduced&&heroModel)heroModel.rotation.z=0;
