@@ -177,10 +177,11 @@ const legalNeighbors=()=>neighbors(s.at).filter(i=>!b.walls.has(i)&&!fogAt(b,s,i
 function movementMarks(){const ns=legalNeighbors();walkMarks.forEach((o,i)=>{o.visible=!moving&&!s.won&&i<ns.length;if(o.visible)o.position.copy(xyz(ns[i],.132));});if(readyMark){readyMark.visible=!moving&&canCast();if(readyMark.visible)readyMark.position.copy(xyz(s.at,.135));}}
 const count=x=>x.toString(2).split('1').length-1;
 function update(message){
- $('stamps').textContent='郵票 '+count(s.got)+'/3';$('mist').textContent='霧障 '+count(s.remaining)+'/3';$('moves').textContent=s.pulse>=0?'星光 '+s.ticks+' 步後亮起':'步數 '+s.steps;
+ $('stamps').textContent='已收郵票 '+count(s.got)+'/3';$('mist').textContent='剩餘霧障 '+count(s.remaining)+' 處';$('moves').textContent=s.pulse>=0?'星光 '+s.ticks+' 步後亮起':'步數 '+s.steps;
  $('cast').disabled=!canCast();$('undo').disabled=!history.length||s.won;
  meshFog.forEach((o,j)=>o.visible=!!(s.remaining&(1<<j)));meshStamps.forEach((o,j)=>o.visible=!(s.got&(1<<j)));const range=s.pulse>=0?radius(b,s.pulse):[];pulseObjs.forEach((o,i)=>o.visible=range.includes(i));pulseBeacon.visible=s.pulse>=0;if(s.pulse>=0){pulseBeacon.position.copy(xyz(s.pulse,.18));pulseBeacon.children.forEach((o,j)=>o.visible=j<s.ticks);}targetPos.copy(xyz(s.at,.16));
  if(message)$('status').textContent=message;
+ const goal=$('goal');if(s.won){goal.hidden=true;}else{goal.hidden=false;goal.textContent=s.remaining&&s.got!==b.allStamps?'目標：集齊郵票、清除霧障，再走到金色出口。':s.remaining?'郵票集齊！還要清除 '+count(s.remaining)+' 處霧障。':s.got!==b.allStamps?'霧障已清完！還要收集 '+(3-count(s.got))+' 枚郵票。':'郵票與霧障都完成！前往金色出口。';}
  if(s.won){$('sceneTitle').textContent='星光郵局 · 升旗';$('status').textContent='迷霧散開！三枚郵票已送達，準備升旗。';$('win').textContent='　★ 獎勵關卡完成';$('status').classList.add('success');}
  else {$('win').textContent='';$('status').classList.remove('success');}
 }
