@@ -2,20 +2,28 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {W,H,MAPS,board,initial,apply,radius,neighbors,fogAt,solve} from './bonus-logic.mjs';
 const $=id=>document.getElementById(id),canvas=$('world');
+const fullRun=new URLSearchParams(location.search).get("from")==="three";
 let mapId=0;try{let raw=sessionStorage.getItem('mopoBonusMap'),prev=raw===null?-1:Number(raw);mapId=(Number.isInteger(prev)&&prev>=0&&prev<MAPS.length)?(prev+1)%MAPS.length:0;sessionStorage.setItem('mopoBonusMap',mapId);}catch{}
 let b=board(MAPS[mapId]),s=initial(b),history=[],moving=false,pendingAction=null,pointer=null,heroModel=null,heroReady=false,meshFog=[],meshStamps=[],tileMeshes=[],pulseObjs=[],walkMarks=[],readyMark=null,pulseBeacon=null,targetPos=new T.Vector3(),celebrateAt=0,burstAt=0,burstCells=[],diorama=new T.Group(),dynamic=new T.Group();
 const xyz=(i,y=0)=>new T.Vector3(i%W-(W-1)/2,y,Math.floor(i/W)-(H-1)/2);
+let ceremony=null,ceremonyStart=0,ceremonyDone=false,ceremonyTime=0;
 let renderer;
 try{renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});}catch(e){$('error').hidden=false;throw e;}
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.21;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
-const scene=new T.Scene();scene.background=new T.Color(0x101b2a);scene.add(new T.HemisphereLight(0xb8cee8,0x795235,.78));
-const sun=new T.DirectionalLight(0xffcf92,2.8);sun.position.set(-5,9,4);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-6,right:6,top:6,bottom:-6,near:.5,far:25});sun.shadow.bias=-.0004;scene.add(sun);
-let rim=new T.DirectionalLight(0x8ab7ed,1.23);rim.position.set(5,5,-6);scene.add(rim);
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.18;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
+const scene=new T.Scene();scene.background=new T.Color(0x101b2a);scene.fog=new T.Fog(0x203449,15.1,26);scene.add(new T.HemisphereLight(0xa8c0dd,0x62452f,.54));
+const sun=new T.DirectionalLight(0xffcf92,2.6);sun.position.set(-4,7,4);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-6,right:6,top:6,bottom:-6,near:.5,far:25});sun.shadow.bias=-.0004;sun.shadow.radius=2.6;scene.add(sun);
+let rim=new T.DirectionalLight(0x8ab7ed,.98);rim.position.set(5,5,-6);scene.add(rim);
+const keyPool=new T.PointLight(0xffb86c,17,10,2);keyPool.position.set(-2.2,3.2,1.2);scene.add(keyPool);
 const camera=new T.OrthographicCamera(-5,5,5,-5,.1,50);camera.position.set(0,10.5,10);camera.lookAt(0,0,0);
 const mat=(c,roughness=.65,metalness=0)=>new T.MeshStandardMaterial({color:c,roughness,metalness});
 const wood=mat(0xaf784b,.64),darkWood=mat(0x55372b,.73),floor=mat(0xb3926b,.77),stone=mat(0x3f5362,.82),brass=mat(0xe8b86a,.34,.62),navy=mat(0x304658,.68),paper=mat(0xead5ad,.9),rope=mat(0x876342,.95),gold=new T.MeshStandardMaterial({color:0xffc877,emissive:0x9a531b,emissiveIntensity:.5,metalness:.3,roughness:.4}),mist=new T.MeshBasicMaterial({color:0x9cd3ec,transparent:true,opacity:.30,depthWrite:false}),glow=new T.MeshBasicMaterial({color:0xffc05d,transparent:true,opacity:.44,depthWrite:false});
-const tex=new T.TextureLoader().load('./wood.jpg');tex.colorSpace=T.SRGBColorSpace;tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.repeat.set(1,1);tex.anisotropy=Math.min(renderer.capabilities.getMaxAnisotropy(),4);floor.map=tex;floor.needsUpdate=true;wood.map=tex;wood.needsUpdate=true;
-const iron=mat(0x223442,.48,.35),windowBlue=new T.MeshStandardMaterial({color:0x254b71,emissive:0x214a78,emissiveIntensity:.8,roughness:.46}),lantern=new T.MeshStandardMaterial({color:0xffdf9c,emissive:0xff992f,emissiveIntensity:1.6,roughness:.4});
+const tex=new T.TextureLoader().load('./wood.jpg');tex.colorSpace=T.SRGBColorSpace;tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.repeat.set(1,1);tex.anisotropy=Math.min(renderer.capabilities.getMaxAnisotropy(),4);floor.map=tex;floor.needsUpdate=true;wood.map=tex;wood.needsUpdate=true;darkWood.map=tex;darkWood.needsUpdate=true;
+const iron=mat(0x223442,.48,.35),windowBlue=new T.MeshStandardMaterial({color:0x1c2c46,emissive:0x1f3453,emissiveIntensity:.36,roughness:.57}),lantern=new T.MeshStandardMaterial({color:0xffdf9c,emissive:0xff992f,emissiveIntensity:1.6,roughness:.4});
+// Procedural soft, layered blue mist. No image asset downloads, and blocked cells retain their ring.
+function hazeTexture(){const c=document.createElement('canvas');c.width=c.height=128;const ctx=c.getContext('2d');const d=ctx.createRadialGradient(64,64,0,64,64,63);d.addColorStop(0,'rgba(225,240,255,.76)');d.addColorStop(.32,'rgba(198,225,247,.46)');d.addColorStop(.68,'rgba(160,203,235,.17)');d.addColorStop(1,'rgba(160,203,235,0)');ctx.fillStyle=d;ctx.fillRect(0,0,128,128);let t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return t;}
+const fogTex=hazeTexture(),puffMat=new T.SpriteMaterial({map:fogTex,color:0xb7e2ff,transparent:true,opacity:.90,depthWrite:false,depthTest:true,fog:true});
+const roomMistMat=new T.SpriteMaterial({map:fogTex,color:0x78a1cf,transparent:true,opacity:.16,depthWrite:false,depthTest:true,fog:true});
+const rainMat=new T.MeshStandardMaterial({color:0x6b89a8,emissive:0x6388b5,emissiveIntensity:.38,roughness:.3,transparent:true,opacity:.43});
 const flagReduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const cube=(w,h,d,m,p,parent)=>{const o=new T.Mesh(new T.BoxGeometry(w,h,d),m);o.position.copy(p);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o;};
 const cyl=(r,h,m,p,parent,r2=r)=>{const o=new T.Mesh(new T.CylinderGeometry(r,r2,h,24),m);o.position.copy(p);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o;};
@@ -28,6 +36,48 @@ const loader=new GLTFLoader();
 loader.load('./assets/hero.glb',asset=>{
  const root=asset.scene,box=new T.Box3().setFromObject(root),size=box.getSize(new T.Vector3()),center=box.getCenter(new T.Vector3());let scale=1.12/size.y;root.scale.setScalar(scale);root.position.set(-center.x*scale,-box.min.y*scale,-center.z*scale);root.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});hero.add(root);heroModel=root;heroReady=true;
 },undefined,()=>{$('status').textContent='角色模型載入失敗；仍可先測操作。';});
+function makeCeremony(){
+ const e=xyz(b.exit,.16),direction=e.x<0?-1:1,g=new T.Group();g.position.copy(e);g.visible=false;dynamic.add(g);
+ const px=direction*.69;
+ const base=bevel(.47,.13,.46,brass,new T.Vector3(px,.06,0),g,.035);
+ cyl(.064,2.75,brass,new T.Vector3(px,1.45,0),g);cyl(.15,.14,brass,new T.Vector3(px,2.88,0),g);
+ const finial=new T.Mesh(new T.SphereGeometry(.105,20,12),brass);finial.position.set(px,3.0,0);g.add(finial);
+ const raised=new T.Group();raised.position.set(px,.55,0);g.add(raised);
+ // Separate pulleys and actual cloth plane; no copyrighted character, flag or music.
+ const cloth=new T.PlaneGeometry(1.12,.66,24,12);
+ const flagMat=new T.MeshStandardMaterial({color:0x264868,side:T.DoubleSide,roughness:.82,metalness:.02});
+ const flag=new T.Mesh(cloth,flagMat);flag.position.set(-direction*.58,0,0);flag.castShadow=true;raised.add(flag);
+ const edges=new T.Group();raised.add(edges);for(const y of [-.31,.31])cube(1.10,.045,.035,brass,new T.Vector3(-direction*.58,y,0),edges);
+ const emblem=new T.Mesh(starGeo(.22),lantern);emblem.rotation.x=Math.PI/2;emblem.position.set(-direction*.58,0,.03);raised.add(emblem);
+ // Rope acts as a rising standard: visible descending end, rising gold flag.
+ const ropeRod=cyl(.016,2.51,rope,new T.Vector3(px+direction*.12,1.32,.02),g);
+ const pull=new T.Group();pull.position.set(px+direction*.12,.96,.13);g.add(pull);
+ const handle=new T.Mesh(new T.TorusGeometry(.085,.022,10,22),brass);pull.add(handle);
+ const lights=new T.PointLight(0xffcc85,0,8,2);lights.position.set(0,2.1,1.2);g.add(lights);
+ const sparks=[];for(let i=0;i<22;i++){let o=new T.Mesh(starGeo(.044+(i%4)*.012),new T.MeshBasicMaterial({color:i%2?0xffe0a1:0xe8ac63,transparent:true,opacity:0,depthWrite:false}));o.rotation.x=Math.PI/2;o.visible=false;g.add(o);sparks.push(o);}
+ return {g,raised,flag,cloth,base:Float32Array.from(cloth.attributes.position.array),direction,emblem,pull,lights,sparks,e};
+}
+const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)};
+function resetCeremony(){ceremonyStart=0;ceremonyDone=false;ceremonyTime=0;if(ceremony){ceremony.g.visible=false;ceremony.lights.intensity=0;ceremony.sparks.forEach(o=>o.visible=false);}camera.position.set(0,10.5,10);camera.lookAt(0,0,0);camera.zoom=1;camera.updateProjectionMatrix();$('finaleResult').hidden=true;$('skipFinale').hidden=true;$('sceneTitle').textContent='迷霧倉庫';$('cast').hidden=false;$('undo').hidden=false;$('retry').disabled=false;$('new').disabled=false;$('new').textContent='新配置';}
+function finishCeremony(){if(ceremonyDone)return;ceremonyDone=true;$('sceneTitle').textContent=fullRun?'四關全數完成！':'隱藏關卡完成！';$('cast').hidden=true;$('undo').hidden=true;$('status').textContent=fullRun?'所有郵件安全送達！四關全數完成。':'所有郵件安全送達！隱藏獎勵關卡完成。';$('finaleTitle').textContent=fullRun?'四關全數完成！':'隱藏關卡完成！';$('finaleResult').hidden=false;$('skipFinale').hidden=true;$('retry').disabled=false;$('new').disabled=false;$('new').textContent='再玩隱藏關';$('endMessage').textContent='星光郵局的最後一封信，已平安抵達。';}
+$('skipFinale').onclick=()=>{if(s.won){ceremonyTime=8000;finishCeremony();}};
+function showCeremony(t){
+ if(!s.won||moving||!ceremony)return;
+ const c=ceremony;if(!ceremonyStart){ceremonyStart=t;c.g.visible=true;$('retry').disabled=true;$('new').disabled=true;$('skipFinale').hidden=flagReduced;$('status').textContent='最後一封信已送達，星光郵局即將升旗。';}
+ let age=flagReduced?8000:Math.max(ceremonyTime,t-ceremonyStart);const u=smooth(age/1800),raise=smooth((age-1750)/2650),glowUp=smooth((age-3600)/1150);ceremonyTime=age;
+ const look=c.e.clone().add(new T.Vector3(c.direction*.16,1.12,0));
+ const cam=c.e.clone().add(new T.Vector3(c.direction*1.7,3.65,7.7));
+ camera.position.set(0,10.5,10).lerp(cam,u);camera.lookAt(new T.Vector3().lerp(look,u));
+ const aspect=canvas.clientWidth/canvas.clientHeight,baseSpan=Math.max(9.6,7.6/aspect),targetSpan=Math.max(4.6,3.7/aspect);camera.zoom=1+(baseSpan/targetSpan-1)*u;camera.updateProjectionMatrix();
+ // Flag drifts in the air only after the frog's short pull/nod beat.
+ c.pull.position.y=.96-.43*smooth((age-1000)/850);c.raised.position.y=.58+raise*1.85;c.lights.intensity=glowUp*22;
+ let arr=c.cloth.attributes.position.array;for(let i=0;i<arr.length;i+=3){let x=c.base[i],y=c.base[i+1];arr[i+2]=flagReduced?0:Math.sin(x*6-age*.004+y*2)*.08*(.12+Math.abs(x+c.direction*.56));}c.cloth.attributes.position.needsUpdate=true;c.cloth.computeVertexNormals();
+ c.emblem.position.z=.04+(flagReduced?0:Math.sin(age*.004)*.02);
+ hero.rotation.y=c.direction*.28*(1-u);hero.position.y=.16;
+ if(heroModel){heroModel.rotation.z=0;const nod=age>850&&age<1800?Math.sin((age-850)/950*Math.PI)*.4:0,cheer=age>4500&&age<6900?Math.sin((age-4500)/2400*Math.PI):0;heroModel.rotation.x=flagReduced?0:nod*.13;heroModel.rotation.z=flagReduced?0:Math.sin(age*.009)*cheer*.08;hero.position.y+=flagReduced?0:Math.abs(Math.sin((age-4500)*.0065))*cheer*.31;heroModel.traverse(o=>{if(o.morphTargetInfluences){o.morphTargetInfluences[4]=flagReduced?0:nod;o.morphTargetInfluences[0]=.16;}});}
+ c.sparks.forEach((o,i)=>{const a=(i*2.399963),r=(i%5)*.24+.25,life=(age-3700-i*36)/2400;o.visible=!flagReduced&&life>0&&life<1;if(o.visible){o.position.set(Math.cos(a)*r*(.6+life),.45+life*2.55,Math.sin(a)*r*.70);o.material.opacity=Math.sin(life*Math.PI)*.88;o.rotation.z=age*.001+i;}});
+ if(age>=8000)finishCeremony();
+}
 function createWorld(){
  diorama.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose()});dynamic.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose()});diorama.clear();dynamic.clear();tileMeshes=[];meshFog=[];meshStamps=[];pulseObjs=[];walkMarks=[];
  bevel(7.4,.32,9.4,darkWood,new T.Vector3(0,-.17,0),diorama,.08);
@@ -39,11 +89,23 @@ function createWorld(){
  if(b.walls.has(i)){let edge=i%W===0||i%W===W-1||i<W||i>=W*(H-1);bevel(.88,edge?.27:.49,.88,edge?wood:stone,xyz(i,edge?.25:.36),diorama,.035);if(!edge){bevel(.91,.055,.91,navy,xyz(i,.64),diorama,.018);for(const dx of [-.37,.37])for(const dz of [-.37,.37])cyl(.034,.018,brass,xyz(i,.68).add(new T.Vector3(dx,0,dz)),diorama);for(const dx of [-.31,.31])cube(.045,.48,.042,iron,xyz(i,.37).add(new T.Vector3(dx,0,.447)),diorama);cube(.35,.12,.05,brass,xyz(i,.42).add(new T.Vector3(0,0,.455)),diorama);}}}
  // Set dressing stays outside the playable 7 by 9 board. No new hit targets.
  const room=new T.Group();diorama.add(room);
- const shell=mat(0x24313c,.93),beam=mat(0x39271f,.76),shelf=mat(0x765039,.72),slate=mat(0x344756,.88),mail=mat(0xc7ae83,.93),mutedBrass=mat(0xb2874a,.39,.55);
+ const shell=mat(0x1f3448,.93),beam=mat(0x39271f,.76),shelf=mat(0x765039,.72),slate=mat(0x344756,.88),mail=mat(0xc7ae83,.93),mutedBrass=mat(0xb2874a,.39,.55);
  const roomFloor=mat(0x4e4236,.82);roomFloor.map=tex; shelf.map=tex;beam.map=tex;
  cube(22,.12,15,roomFloor,new T.Vector3(0,-.43,0),room);
  for(let x=-10.7;x<10.9;x+=.86)cube(.022,.009,14.7,beam,new T.Vector3(x,-.36,0),room);
  cube(21,3.25,.24,shell,new T.Vector3(0,1.14,-5.04),room);
+ // Rear alcoves make the warehouse feel like architecture rather than a tabletop.
+ const niche=mat(0x1c2836,.91),frameWood=mat(0x493326,.8);frameWood.map=tex;
+ for(const x of [-8.6,-5.7,5.7,8.6]){
+   cube(2.46,2.45,.07,niche,new T.Vector3(x,1.06,-4.83),room);
+   for(const dx of [-1.24,1.24])cube(.09,2.6,.12,frameWood,new T.Vector3(x+dx,1.08,-4.72),room);
+   for(const y of [.02,2.32])cube(2.5,.1,.13,frameWood,new T.Vector3(x,y,-4.72),room);
+ }
+ // Actual luminous window spill is restrained and entirely outside the puzzle board.
+ for(const x of [-4.85,4.85]){
+   const wash=new T.PointLight(0x679bc4,5.9,5.6,2);wash.position.set(x,1.35,-4.2);room.add(wash);
+   const fogPlane=new T.Sprite(roomMistMat);fogPlane.scale.set(3.2,1.75,1);fogPlane.position.set(x,.45,-4.45);room.add(fogPlane);
+ }
  for(let x=-10.1;x<10.2;x+=1.1)cube(.12,3.28,.22,beam,new T.Vector3(x,1.16,-4.87),room);
  cube(21,.16,.27,beam,new T.Vector3(0,.03,-4.87),room);
  cube(21,.24,.32,beam,new T.Vector3(0,2.78,-4.87),room);
@@ -73,18 +135,25 @@ function createWorld(){
    // Open post, folded parcel labels, rope spools and aged metal fixtures.
    for(let k=0;k<3;k++){let e=bevel(.38,.024,.21,paper,new T.Vector3(tx+.32-k*.13,.79+(k*.026),tz+.14-k*.1),room,.006);e.rotation.y=.11*k-.2;}
    const spool=cyl(.14,.18,rope,new T.Vector3(tx-.59,.64,tz+.20),room);cyl(.18,.035,mutedBrass,new T.Vector3(tx-.59,.74,tz+.20),room);
-   const deskLight=new T.PointLight(sign<0?0xffad62:0x8caad0,sign<0?4.5:2.6,4.7,2);deskLight.position.set(tx,.91,tz+.22);room.add(deskLight);
+   // brass task lamp with a real silhouette, warm bulb, and small pool on the desk.
+   const lx=tx-.55,lz=tz-.34;
+   cyl(.18,.045,mutedBrass,new T.Vector3(lx,.565,lz),room);
+   cyl(.045,.47,mutedBrass,new T.Vector3(lx,.81,lz),room);
+   cyl(.24,.13,mutedBrass,new T.Vector3(lx,1.06,lz),room,.095);
+   cyl(.12,.055,lantern,new T.Vector3(lx,1.01,lz),room);
+   const deskLight=new T.PointLight(0xffb566,sign<0?4.8:3.4,3.1,2);deskLight.position.set(lx,.99,lz);room.add(deskLight);
    const lanternPool=new T.PointLight(0xffbd73,sign<0?6.5:3.2,5.8,2);lanternPool.position.set(sign*4.03,1.4,-3.72);room.add(lanternPool);
    cyl(.12,.28,lantern,new T.Vector3(sign*4.03,1.35,-3.78),room);cyl(.19,.075,mutedBrass,new T.Vector3(sign*4.03,1.52,-3.78),room);cyl(.16,.055,mutedBrass,new T.Vector3(sign*4.03,1.18,-3.78),room);
  }
  // Soft depth wash: no extra cast shadows or light obstructing board state.
- room.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=true;}});
+ // Only large exterior props cast contact shadows; no board hit target changes.
+ room.traverse(o=>{if(o.isMesh){o.castShadow=o.geometry.parameters?.width>0.3&&o.position.y>.05;o.receiveShadow=true;}});
 
  // Warehouse rear framing and glowing rain windows, without obstructing cells.
  for(const x of [-3.42,-1.1,1.1,3.42])cube(.16,2.15,.24,darkWood,new T.Vector3(x,1,-4.63),diorama);
  for(const x of [-3.43,3.43]){cube(.12,.16,9.15,wood,new T.Vector3(x,.33,0),diorama);let l=new T.PointLight(0xffc081,1.45,5,2);l.position.set(x,1.8,-1.8);diorama.add(l);}cube(7.1,.18,.28,darkWood,new T.Vector3(0,2.05,-4.63),diorama);
  for(const x of [-2.28,0,2.28]){const p=new T.Vector3(x,1.04,-4.64);cube(1.65,1.55,.15,windowBlue,p,diorama);for(const dx of [-.64,.64])cube(.095,1.6,.18,wood,p.clone().add(new T.Vector3(dx,0,0)),diorama);cube(1.65,.075,.18,brass,p.clone().add(new T.Vector3(0,.73,0)),diorama);cube(.065,1.45,.15,wood,p.clone().add(new T.Vector3(0,0,.08)),diorama);cube(1.40,.042,.045,wood,p.clone().add(new T.Vector3(0,.17,.10)),diorama);
- for(let k=0;k<7;k++){let rain=cube(.012,.22+(k%3)*.055,.012,windowBlue,p.clone().add(new T.Vector3(-.58+k*.18,.48-(k%4)*.33,.10)),diorama);rain.rotation.z=-.25;}
+ for(let k=0;k<7;k++){let rain=cube(.012,.22+(k%3)*.055,.012,rainMat,p.clone().add(new T.Vector3(-.58+k*.18,.48-(k%4)*.33,.10)),diorama);rain.rotation.z=-.25;}
  cyl(.11,.22,lantern,new T.Vector3(x,1.65,-4.40),diorama);cyl(.15,.06,brass,new T.Vector3(x,1.79,-4.40),diorama);cyl(.15,.04,brass,new T.Vector3(x,1.52,-4.40),diorama); }
  // Boundary lanterns on the side; the luminous exit is a proper doorway on its cell.
  for(const [x,z] of [[-3.45,-2.1],[3.45,-2.1],[-3.45,2.2],[3.45,2.2]]){cyl(.10,.72,wood,new T.Vector3(x,.53,z),diorama);cyl(.16,.24,lantern,new T.Vector3(x,1.00,z),diorama);for(const ax of [-.11,.11])for(const az of [-.11,.11])cube(.035,.28,.035,iron,new T.Vector3(x+ax,1,z+az),diorama);cyl(.21,.09,brass,new T.Vector3(x,1.16,z),diorama);}
@@ -94,13 +163,14 @@ function createWorld(){
 
  for(const i of b.fog){let group=new T.Group();group.position.copy(xyz(i,.16));dynamic.add(group);bevel(.69,.40,.66,paper,new T.Vector3(0,.22,0),group,.055);for(const a of [-.15,.15]){cube(.056,.42,.68,rope,new T.Vector3(a,.22,0),group);cube(.70,.032,.060,rope,new T.Vector3(0,.424,a),group);}cube(.25,.022,.20,gold,new T.Vector3(0,.45,0),group);
  const sealRing=new T.Mesh(new T.TorusGeometry(.37,.025,8,40),new T.MeshBasicMaterial({color:0x9edaff,transparent:true,opacity:.85}));sealRing.rotation.x=-Math.PI/2;sealRing.position.y=.04;group.add(sealRing);
- for(let j=0;j<4;j++){let haze=new T.Mesh(new T.SphereGeometry(.25,16,10),mist);haze.scale.set(1.42,.55,1.17);haze.position.set((j%2?1:-1)*.13,.51+(j/4)*.20,(j<2?-.06:.08));haze.renderOrder=2;group.add(haze);}meshFog.push(group);}
+ for(let j=0;j<5;j++){const haze=new T.Sprite(puffMat);haze.scale.set(.89+(j%3)*.16,.48+(j%2)*.13,1);haze.position.set((j%2?1:-1)*(.12+(j%3)*.06),.51+j*.085,(j<2?-.12:.11));haze.renderOrder=2;group.add(haze);}meshFog.push(group);}
  for(const i of b.stamps){const o=new T.Group();o.position.copy(xyz(i,.21));dynamic.add(o);bevel(.52,.07,.43,brass,new T.Vector3(0,0,0),o,.025);bevel(.44,.035,.35,paper,new T.Vector3(0,.052,0),o,.012);starAt(new T.Vector3(0,.087,0),o,.14);meshStamps.push(o);}
  for(let i=0;i<W*H;i++){let o=new T.Group();o.position.copy(xyz(i,.124));let plane=new T.Mesh(new T.PlaneGeometry(.87,.87),glow);plane.rotation.x=-Math.PI/2;o.add(plane);const border=new T.MeshBasicMaterial({color:0xffedbb});for(const dx of [-.43,.43])cube(.035,.014,.87,border,new T.Vector3(dx,0,0),o);for(const dz of [-.43,.43])cube(.87,.014,.035,border,new T.Vector3(0,0,dz),o);o.visible=false;dynamic.add(o);pulseObjs.push(o);}pulseBeacon=new T.Group();dynamic.add(pulseBeacon);for(let j=0;j<3;j++)cyl(.11-j*.016,.08,gold,new T.Vector3(0,.04+.09*j,0),pulseBeacon);pulseBeacon.visible=false;
  // Thin 3D rings identify the four walkable neighboring tiles, with no screen-space UI.
  const walkMat=new T.MeshBasicMaterial({color:0xc2e4d0,transparent:true,opacity:.76,depthWrite:false});
  for(let j=0;j<4;j++){const mark=new T.Mesh(new T.RingGeometry(.105,.15,24),walkMat);mark.rotation.x=-Math.PI/2;mark.visible=false;dynamic.add(mark);walkMarks.push(mark);}
  readyMark=new T.Mesh(new T.RingGeometry(.32,.38,32),new T.MeshBasicMaterial({color:0xffd68a,transparent:true,opacity:.74,depthWrite:false}));readyMark.rotation.x=-Math.PI/2;readyMark.visible=false;dynamic.add(readyMark);
+ ceremony=makeCeremony();
 }
 const canCast=()=>!s.won&&s.pulse<0&&b.fog.some((i,j)=>(s.remaining&(1<<j))&&radius(b,s.at).includes(i));
 const legalNeighbors=()=>neighbors(s.at).filter(i=>!b.walls.has(i)&&!fogAt(b,s,i));
@@ -111,7 +181,7 @@ function update(message){
  $('cast').disabled=!canCast();$('undo').disabled=!history.length||s.won;
  meshFog.forEach((o,j)=>o.visible=!!(s.remaining&(1<<j)));meshStamps.forEach((o,j)=>o.visible=!(s.got&(1<<j)));const range=s.pulse>=0?radius(b,s.pulse):[];pulseObjs.forEach((o,i)=>o.visible=range.includes(i));pulseBeacon.visible=s.pulse>=0;if(s.pulse>=0){pulseBeacon.position.copy(xyz(s.pulse,.18));pulseBeacon.children.forEach((o,j)=>o.visible=j<s.ticks);}targetPos.copy(xyz(s.at,.16));
  if(message)$('status').textContent=message;
- if(s.won){$('status').textContent='迷霧散開！三枚郵票已送達，星光郵局完成。';$('win').textContent='　★ 獎勵關卡完成';$('status').classList.add('success');}
+ if(s.won){$('sceneTitle').textContent='星光郵局 · 升旗';$('status').textContent='迷霧散開！三枚郵票已送達，準備升旗。';$('win').textContent='　★ 獎勵關卡完成';$('status').classList.add('success');}
  else {$('win').textContent='';$('status').classList.remove('success');}
 }
 function act(a){
@@ -134,7 +204,7 @@ function act(a){
  else update('點相鄰格或滑動移動；靠近霧障後點小呱放郵戳。');
  if(a!=='cast'){moving=true;let delta=targetPos.clone().sub(hero.position);if(delta.lengthSq()>.0001)hero.rotation.y=Math.atan2(delta.x,delta.z);}
 }
-function retry(){celebrateAt=0;burstAt=0;burstCells=[];s=initial(b);history=[];moving=false;pendingAction=null;hero.position.copy(xyz(b.start,.16));update('同一配置重新開始。');}
+function retry(){resetCeremony();celebrateAt=0;burstAt=0;burstCells=[];s=initial(b);history=[];moving=false;pendingAction=null;hero.position.copy(xyz(b.start,.16));hero.rotation.y=0;if(heroModel){heroModel.rotation.x=0;heroModel.rotation.z=0;heroModel.traverse(o=>{if(o.morphTargetInfluences)o.morphTargetInfluences.fill(0);});}update('同一配置重新開始。');}
 $('retry').onclick=retry;$('cast').onclick=()=>act('cast');$('undo').onclick=()=>{if(history.length&&!s.won){s=history.pop();moving=false;pendingAction=null;hero.position.copy(xyz(s.at,.16));update('已退回上一步。');}};$('new').onclick=()=>{let next=(mapId+1+Math.floor(Math.random()*(MAPS.length-1)))%MAPS.length;mapId=next;try{sessionStorage.setItem('mopoBonusMap',mapId)}catch{}b=board(MAPS[mapId]);createWorld();retry();update('新配置：清霧、收集郵票，走向金色出口。');};
 function size(){let w=canvas.clientWidth,h=canvas.clientHeight;renderer.setSize(w,h,false);let a=w/h;let span=Math.max(9.6,7.6/a);camera.left=-span*a/2;camera.right=span*a/2;camera.top=span/2;camera.bottom=-span/2;camera.updateProjectionMatrix();}
 const ray=new T.Raycaster(),vec=new T.Vector2();
@@ -156,7 +226,7 @@ canvas.addEventListener('pointercancel',()=>pointer=null);canvas.addEventListene
 window.addEventListener('keydown',e=>{const off={ArrowUp:-W,ArrowDown:W,ArrowLeft:-1,ArrowRight:1}[e.key];if(off){e.preventDefault();act(s.at+off);}else if(e.key===' '&&document.activeElement===document.body){e.preventDefault();act('cast');}});
 createWorld();update();new ResizeObserver(size).observe(canvas);size();
 let last=performance.now();function frame(t){let dt=Math.min(.05,(t-last)/1000);last=t;if(moving){let distance=hero.position.distanceTo(targetPos);if(distance<.045){hero.position.copy(targetPos);moving=false;const next=pendingAction;pendingAction=null;if(next&&next.at===s.at)act(next.a);}else {hero.position.lerp(targetPos,Math.min(1,dt*18));if(heroModel)heroModel.rotation.z=Math.sin(t*.024)*.065;}}else if(heroModel){heroModel.rotation.z=Math.sin(t*.0018)*.017;}let age=t-celebrateAt;
- if(s.won&&heroModel&&celebrateAt&&age<3000&&!flagReduced&&!moving){heroModel.rotation.z=Math.sin(age*.008)*.11;hero.position.y=.16+Math.abs(Math.sin(age*.006))*.19;}else if(!moving)hero.position.y=.16;
+ if(!moving)hero.position.y=.16;showCeremony(t);
  if(flagReduced&&heroModel)heroModel.rotation.z=0;
  if(burstAt){let a=(t-burstAt)/650;if(a<1&&!flagReduced){const active=s.pulse>=0?radius(b,s.pulse):[];pulseObjs.forEach((o,i)=>o.visible=active.includes(i)||burstCells.includes(i));glow.opacity=active.length?.44:.44*(1-a)+.12;}else{burstAt=0;burstCells=[];glow.opacity=.44;let range=s.pulse>=0?radius(b,s.pulse):[];pulseObjs.forEach((o,i)=>o.visible=range.includes(i));}}movementMarks();renderer.render(scene,camera);if(new URLSearchParams(location.search).has('qa')&&!moving){const r=canvas.getBoundingClientRect();canvas.dataset.targets=JSON.stringify({at:s.at,hero:screenPoint(hero.position.clone().add(new T.Vector3(0,.48,0)),r),neighbors:legalNeighbors().map(i=>({i,center:screenPoint(xyz(i,.132),r)}))});}requestAnimationFrame(frame);}requestAnimationFrame(frame);
 // Read-only test evidence: no control or mutation from this interface.
