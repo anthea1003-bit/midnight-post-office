@@ -28,6 +28,33 @@ const fogTex=hazeTexture(),puffMat=new T.SpriteMaterial({map:fogTex,color:0xb7e2
 const roomMistMat=new T.SpriteMaterial({map:fogTex,color:0x78a1cf,transparent:true,opacity:.16,depthWrite:false,depthTest:true,fog:true});
 const rainMat=new T.MeshStandardMaterial({color:0x6b89a8,emissive:0x6388b5,emissiveIntensity:.38,roughness:.3,transparent:true,opacity:.43});
 const flagReduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Original Blender cloth bake, 32 x 18 subdivisions, 240 frames at 30 fps.
+// Pinned hoist, gravity, time-varying aerodynamic pressure and turbulence;
+// seam crossfaded offline. No external textures, video, or physics library.
+const CLOTH_COLUMNS=33,CLOTH_ROWS=19,CLOTH_STRIDE=CLOTH_COLUMNS*CLOTH_ROWS*3,CLOTH_FRAMES=240;
+let clothFrames;
+try{
+ const response=await fetch('./assets/flag-cloth-v12.bin');
+ if(!response.ok)throw Error('旗幟動畫資源 '+response.status);
+ const bytes=await response.arrayBuffer();
+ if(bytes.byteLength!==CLOTH_STRIDE*CLOTH_FRAMES*2)throw Error('旗幟動畫資源不完整');
+ clothFrames=new Int16Array(CLOTH_STRIDE*CLOTH_FRAMES);
+ const view=new DataView(bytes);
+ for(let i=0;i<clothFrames.length;i++)clothFrames[i]=view.getInt16(i*2,true);
+}catch(error){$('status').textContent='旗幟動畫尚未完整載入，請重新整理再試。';throw error;}
+function poseCloth(c,sec){
+ const frame=((sec*30)%CLOTH_FRAMES+CLOTH_FRAMES)%CLOTH_FRAMES;
+ const a=Math.floor(frame),f=frame-a,b=(a+1)%CLOTH_FRAMES;
+ const arr=c.cloth.attributes.position.array;
+ for(let j=0;j<CLOTH_ROWS;j++)for(let i=0;i<CLOTH_COLUMNS;i++){
+  // Preserve winding/texture orientation on both sides of the board.
+  const source=(j*CLOTH_COLUMNS+(c.direction>0?CLOTH_COLUMNS-1-i:i))*3;
+  const target=(j*CLOTH_COLUMNS+i)*3;
+  const sample=k=>(clothFrames[a*CLOTH_STRIDE+source+k]*(1-f)+clothFrames[b*CLOTH_STRIDE+source+k]*f)*.0001;
+  arr[target]=-c.direction*sample(0);arr[target+1]=sample(1);arr[target+2]=sample(2);
+ }
+ c.cloth.attributes.position.needsUpdate=true;c.cloth.computeVertexNormals();
+}
 const cube=(w,h,d,m,p,parent)=>{const o=new T.Mesh(new T.BoxGeometry(w,h,d),m);o.position.copy(p);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o;};
 const cyl=(r,h,m,p,parent,r2=r)=>{const o=new T.Mesh(new T.CylinderGeometry(r,r2,h,24),m);o.position.copy(p);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o;};
 const bevel=(w,h,d,m,p,parent,r=.035)=>{let shape=new T.Shape();let x=w/2-r,y=d/2-r;shape.moveTo(-x,-y);shape.lineTo(x,-y);shape.lineTo(x,y);shape.lineTo(-x,y);shape.closePath();let geo=new T.ExtrudeGeometry(shape,{depth:h-2*r,bevelEnabled:true,bevelThickness:r,bevelSize:r,bevelSegments:2,steps:1});geo.translate(0,0,-(h-2*r)/2);geo.rotateX(-Math.PI/2);let o=new T.Mesh(geo,m);o.position.copy(p);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o;};
@@ -47,16 +74,16 @@ function makeCeremony(){
  const finial=new T.Mesh(new T.SphereGeometry(.105,20,12),brass);finial.position.set(px,3.0,0);g.add(finial);
  const raised=new T.Group();raised.position.set(px,.55,0);g.add(raised);
  // Separate pulleys and actual cloth plane; no copyrighted character, flag or music.
- const cloth=new T.PlaneGeometry(1.12,.66,40,20);
- const flagMat=new T.MeshStandardMaterial({map:flagTexture,color:0xffffff,side:T.DoubleSide,roughness:.86,metalness:0});
- const flag=new T.Mesh(cloth,flagMat);flag.position.set(-direction*.56,0,0);flag.castShadow=true;flag.receiveShadow=true;raised.add(flag);
+ const cloth=new T.PlaneGeometry(1.20,.70,32,18);
+ const flagMat=new T.MeshPhysicalMaterial({map:flagTexture,color:0xffffff,side:T.DoubleSide,roughness:.79,metalness:0,sheen:.38,sheenRoughness:.77,sheenColor:new T.Color(0xa8bbd1)});
+ const flag=new T.Mesh(cloth,flagMat);flag.position.set(-direction*.068,0,0);flag.frustumCulled=false;flag.castShadow=true;flag.receiveShadow=true;raised.add(flag);
  // Rope acts as a rising standard: visible descending end, rising gold flag.
  const ropeRod=cyl(.016,2.51,rope,new T.Vector3(px+direction*.12,1.32,.02),g);
  const pull=new T.Group();pull.position.set(px+direction*.12,.96,.13);g.add(pull);
  const handle=new T.Mesh(new T.TorusGeometry(.085,.022,10,22),brass);pull.add(handle);
  const lights=new T.PointLight(0xffcc85,0,8,2);lights.position.set(0,2.1,1.2);g.add(lights);
  const sparks=[];for(let i=0;i<22;i++){let o=new T.Mesh(starGeo(.044+(i%4)*.012),new T.MeshBasicMaterial({color:i%2?0xffe0a1:0xe8ac63,transparent:true,opacity:0,depthWrite:false}));o.rotation.x=Math.PI/2;o.visible=false;g.add(o);sparks.push(o);}
- return {g,raised,flag,cloth,base:Float32Array.from(cloth.attributes.position.array),direction,pull,lights,sparks,e};
+ return {g,raised,flag,cloth,direction,pull,lights,sparks,e};
 }
 const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)};
 function resetCeremony(){ceremonyStart=0;ceremonyDone=false;ceremonyTime=0;ceremonyPhase=0;if(ceremony){ceremony.g.visible=false;ceremony.lights.intensity=0;ceremony.sparks.forEach(o=>o.visible=false);}camera.position.set(0,10.5,10);camera.lookAt(0,0,0);camera.zoom=1;camera.updateProjectionMatrix();$('finaleResult').hidden=true;$('skipFinale').hidden=true;$('sceneTitle').textContent='迷霧倉庫';$('cast').hidden=false;$('undo').hidden=false;$('retry').disabled=false;$('new').disabled=false;$('new').textContent='新配置';}
@@ -72,17 +99,10 @@ function showCeremony(t){
  camera.position.set(0,10.5,10).lerp(cam,u);camera.lookAt(new T.Vector3().lerp(look,u));
  const aspect=canvas.clientWidth/canvas.clientHeight,baseSpan=Math.max(9.6,7.6/aspect),targetSpan=Math.max(4.6,3.7/aspect);camera.zoom=1+(baseSpan/targetSpan-1)*u;camera.updateProjectionMatrix();
  // Flag drifts in the air only after the frog's short pull/nod beat.
- c.pull.position.y=.96-.43*smooth((age-1000)/850);c.raised.position.y=.58+raise*1.85;c.lights.intensity=glowUp*22;
- // Fixed hoist edge, trailing travelling waves; both the pattern and hem deform with the cloth.
- const arr=c.cloth.attributes.position.array,sec=flagReduced?1.15:age/1000;
- for(let i=0;i<arr.length;i+=3){
-   const x=c.base[i],y=c.base[i+1],u=Math.max(0,Math.min(1,(.56-c.direction*x)/1.12)),w=Math.pow(u,1.18);
-   const broad=2*Math.PI*(u*1.20-sec*.87)+y*.95,ripple=2*Math.PI*(u*2.35-sec*1.26)+y*2.1;
-   arr[i]=x+c.direction*(.052*w+.08*w*(.5+.5*Math.cos(broad)));
-   arr[i+1]=y-.13*Math.pow(u,1.55)+w*(.13*Math.sin(broad+.6)+.035*Math.sin(ripple));
-   arr[i+2]=w*(.28*Math.sin(broad)+.085*Math.sin(ripple));
- }
- c.cloth.attributes.position.needsUpdate=true;c.cloth.computeVertexNormals();
+ c.pull.position.y=.96-.43*smooth((age-1000)/850);c.raised.position.y=.82+raise*1.61;c.lights.intensity=glowUp*22;
+ // The fabric is a simulated mesh, not an oscillating rigid rectangle.
+ // Playback continues after the lift and after the result appears.
+ poseCloth(c,flagReduced?1.15:age/1000);
  hero.rotation.y=c.direction*.28*(1-u);hero.position.y=.16;
  if(heroModel){heroModel.rotation.z=0;const nod=age>850&&age<1800?Math.sin((age-850)/950*Math.PI)*.4:0,cheer=age>5300&&age<7700?Math.sin((age-5300)/2400*Math.PI):0;heroModel.rotation.x=flagReduced?0:nod*.13;heroModel.rotation.z=flagReduced?0:Math.sin(age*.009)*cheer*.08;hero.position.y+=flagReduced?0:Math.abs(Math.sin((age-5300)*.0065))*cheer*.31;heroModel.traverse(o=>{if(o.morphTargetInfluences){o.morphTargetInfluences[4]=flagReduced?0:nod;o.morphTargetInfluences[0]=.16;}});}
  c.sparks.forEach((o,i)=>{const a=(i*2.399963),r=(i%5)*.24+.25,life=(age-5200-i*36)/2000;o.visible=!flagReduced&&life>0&&life<1;if(o.visible){o.position.set(Math.cos(a)*r*(.6+life),.45+life*2.55,Math.sin(a)*r*.70);o.material.opacity=Math.sin(life*Math.PI)*.88;o.rotation.z=age*.001+i;}});
